@@ -1,28 +1,106 @@
-name: build
+name: Continuous Integration
+
+run-name: CI - ${{ github.ref_name }} - ${{ github.actor }}
 
 on:
   push:
-    branches: [ develop ]
+    branches:
+      - main
+      - develop
+
   pull_request:
-    branches: [ develop ]
+    branches:
+      - main
+      - develop
+
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '21'
+  JAVA_DISTRIBUTION: 'temurin'
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build and Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     steps:
-      - name: Checkout repository
+      - name: Checkout source code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Set up JDK 21
+      - name: Configure Java
         uses: actions/setup-java@v6
         with:
-          distribution: temurin
-          java-version: '21'
+          distribution: ${{ env.JAVA_DISTRIBUTION }}
+          java-version: ${{ env.JAVA_VERSION }}
           cache: maven
 
-      - name: Build with Maven
-        run: mvn -B -DskipTests=false clean verify
+      - name: Display build environment
+        run: |
+          java -version
+          mvn -version
+
+      - name: Build and verify
+        run: |
+          mvn \
+            --batch-mode \
+            --no-transfer-progress \
+            --show-version \
+            --errors \
+            -DskipTests=false \
+            clean verify
+
+      - name: Archive test reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Archive quality reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: quality-reports
+          path: |
+            **/target/site/
+            **/target/checkstyle-result.xml
+            **/target/spotbugsXml.xml
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Archive build artifacts
+        if: ${{ success() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-artifacts
+          path: |
+            **/target/*.jar
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Publish build summary
+        if: ${{ always() }}
+        run: |
+          echo "## Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Property | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Repository | $GITHUB_REPOSITORY |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Branch | $GITHUB_REF_NAME |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Commit | $GITHUB_SHA |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Java | $JAVA_VERSION |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Status | ${{ job.status }} |" >> "$GITHUB_STEP_SUMMARY"
