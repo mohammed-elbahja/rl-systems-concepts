@@ -6,6 +6,6 @@ public final class Driver {
   }
 
   public static void main(String[] args) {
-    EnergyManagementApplication.run();
+    EnergyManagementApplication.main(args);
   }
 }

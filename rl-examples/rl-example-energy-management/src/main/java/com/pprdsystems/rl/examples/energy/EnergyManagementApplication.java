@@ -10,7 +10,7 @@ public final class EnergyManagementApplication {
     return "Energy management system initialized";
   }
 
-  public static void run() {
+  public static void main(String[] args) {
     IndustrialFacility facility = new IndustrialFacility(20.0, 100.0);
     ProductionSchedule schedule = ProductionSchedule.exampleDay();
 
@@ -49,6 +49,7 @@ public final class EnergyManagementApplication {
     demonstrateGrid();
     demonstrateIntegratedSimulation(facility, solar, schedule, profile);
     demonstrateCompleteScenario();
+    demonstrateObservations(facility, solar, schedule, profile);
   }
 
   private static void demonstrateBattery() {
@@ -72,7 +73,7 @@ public final class EnergyManagementApplication {
   private static void demonstrateGrid() {
     ElectricityGrid grid = new ElectricityGrid(new GridConfiguration(150.0, 50.0));
     ElectricityPriceSchedule prices = ElectricityPriceSchedule.exampleDay();
-    System.out.println("\n=== Independent Grid Demonstration ===");
+    System.out.println("\n=== M001.4: Independent Grid Demonstration ===");
     for (int hour : new int[] {2, 9, 12, 18, 22}) {
       printGridOperation(hour, grid.importEnergy(75.0, 1.0, prices.tariffAt(hour)));
     }
@@ -131,5 +132,33 @@ public final class EnergyManagementApplication {
           summary.finalStoredKwh(), summary.unmetKwh(), summary.netCostUsd());
     }
     System.out.println("Costs are not directly comparable as savings: final battery energy differs.");
+  }
+  /**
+   * Demonstrates pre-decision observations using validated M001.7 snapshots.
+   * The historical manual schedule is only a source of example states, not an RL agent.
+   */
+  private static void demonstrateObservations(IndustrialFacility facility,
+      SolarInstallation solar, ProductionSchedule schedule, SolarGenerationProfile profile) {
+    var provider = new EnergyObservationProvider(facility, schedule, solar, profile,
+        new BatteryConfiguration(200, 100, 50, 50, 0.95, 0.95, 0.1, 0.9),
+        ElectricityPriceSchedule.exampleDay());
+    var rows = new CompleteEnergyScenario().run(CompleteEnergyScenario.Strategy.MANUAL).hours();
+    System.out.println("\n=== Environment State and Observations ===");
+    System.out.println("Pre-decision observations; energy in kWh; prices in USD/kWh.");
+    System.out.println("Hour   Demand   Solar  Stored    SoC%  ImportPrice ExportPrice Deficit Surplus");
+    printObservation(provider.observe(provider.initialState()));
+    for (int hour : new int[] {2, 12, 16, 18, 23}) {
+      printObservation(provider.observe(new EnergyEnvironmentState(hour,
+          rows.get(hour).batteryBefore())));
+    }
+  }
+
+  /** Displays a read-only observation without performing a battery operation. */
+  private static void printObservation(EnergyObservation o) {
+    System.out.printf(Locale.ROOT,
+        "%02d:00 %8.2f %7.2f %7.2f %7.2f %12.2f %11.2f %7.2f %7.2f%n",
+        o.hour(), o.demandKwh(), o.solarKwh(), o.storedEnergyKwh(),
+        o.stateOfCharge() * 100, o.purchasePricePerKwh(), o.exportPricePerKwh(),
+        o.deficitKwh(), o.surplusKwh());
   }
 }
