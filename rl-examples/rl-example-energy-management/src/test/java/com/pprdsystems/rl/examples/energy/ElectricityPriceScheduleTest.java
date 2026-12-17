@@ -3,6 +3,7 @@ package com.pprdsystems.rl.examples.energy;
 import java.util.ArrayList;
 import java.util.Collections;
 import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ElectricityPriceScheduleTest {
